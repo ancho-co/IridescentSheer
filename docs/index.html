@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Iridescent Sheer Fabric</title>
 <style>
-  html, body { margin: 0; height: 100%; background: #7c7e82; overflow: hidden; font-family: system-ui, sans-serif; }
+  html, body { margin: 0; height: 100%; background: #000000; overflow: hidden; font-family: system-ui, sans-serif; }
   canvas { display: block; }
   #info { position: fixed; left: 12px; bottom: 10px; color: #fff; font-size: 12px; opacity: .8; text-shadow: 0 1px 2px #0008; pointer-events: none; }
   #err { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; color: #fff; font-size: 14px; padding: 24px; text-align: center; }
@@ -34,7 +34,7 @@ renderer.toneMappingExposure = 1.0;
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x7c7e82);
+scene.background = new THREE.Color(0x000000);
 
 const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.05, 50);
 camera.position.set(0.6, 0.9, 3.4);
@@ -151,7 +151,7 @@ void main() {
 
   // light: scene light <-> camera-fixed light
   vec3 L = normalize(mix(uLightDirView, normalize(uFixedLightDir), uFixedLightWeight));
-  float lightAmt = mix(dot(uLightColor, vec3(0.299, 0.587, 0.114)), 1.0, uFixedLightWeight);
+  float lightAmt = mix(dot(uLightColor, vec3(0.2126, 0.7152, 0.0722)), 1.0, uFixedLightWeight); // BT.709 (linear)
 
   // iridescence: cosine bands in reflection space, hue rotated across them
   vec3 R = reflect(-V, N);
@@ -187,12 +187,12 @@ const uniforms = {
   uBaseColor:        { value: new THREE.Color(0.10, 0.11, 0.13) },
   uAlpha:            { value: 0.55 },
   uIridStrength:     { value: 0.3 },
-  uIridBands:        { value: 2.5 },
+  uIridBands:        { value: 7 },
   uIridAngle:        { value: 70 },
   uIridSharpness:    { value: 6 },
   uIridHueFreq:      { value: 0.6 },
   uIridHueOffset:    { value: 0.3 },
-  uHLIntensity:      { value: 1.2 },
+  uHLIntensity:      { value: 0.65 },
   uHLSharpness:      { value: 200 },
   uHLThreshold:      { value: 0.4 },
   uHLColor:          { value: new THREE.Color(1.0, 0.72, 0.18) },
@@ -226,7 +226,7 @@ scene.add(back, front);
 const state = {
   _BaseColor: '#' + uniforms.uBaseColor.value.getHexString(),
   _HLColor: '#' + uniforms.uHLColor.value.getHexString(),
-  background: '#7c7e82',
+  background: '#000000',
   _FixedLightDirX: -0.5, _FixedLightDirY: 0.25, _FixedLightDirZ: 1,
   rotateLight: false, lightAngle: 0.8, lightIntensity: 2.2,
   clothSway: true, swayAmount: 1.0, swaySpeed: 1.0,

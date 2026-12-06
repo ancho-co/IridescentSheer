@@ -12,7 +12,7 @@ Shader "Custom/IridescentSheer"
 
         [Header(Iridescence)]
         _IridStrength ("Strength", Range(0, 3)) = 0.3
-        _IridBands ("Band Count", Range(0.5, 10)) = 2.5
+        _IridBands ("Band Count", Range(0.5, 10)) = 7
         _IridAngle ("Band Angle (deg)", Range(-180, 180)) = 70
         _IridSharpness ("Band Sharpness", Range(1, 32)) = 6
         _IridHueFreq ("Hue Frequency", Range(0, 4)) = 0.6
@@ -20,7 +20,7 @@ Shader "Custom/IridescentSheer"
 
         [Header(Fold Highlight)]
         _HLColor ("Glow Color", Color) = (1.0, 0.72, 0.18, 1)
-        _HLIntensity ("Intensity", Range(0, 8)) = 1.2
+        _HLIntensity ("Intensity", Range(0, 8)) = 0.65
         _HLSharpness ("Sharpness", Range(8, 1024)) = 200
         _HLThreshold ("Threshold", Range(0, 1)) = 0.4
 
@@ -100,7 +100,7 @@ Shader "Custom/IridescentSheer"
         Light mainLight = GetMainLight();
         float3 Ls = mul((float3x3)UNITY_MATRIX_V, mainLight.direction);
         float3 L = normalize(lerp(Ls, normalize(_FixedLightDir.xyz), _FixedLightWeight));
-        float lightAmt = lerp(dot(mainLight.color, float3(0.299, 0.587, 0.114)), 1.0, _FixedLightWeight);
+        float lightAmt = lerp(Luminance(mainLight.color), 1.0, _FixedLightWeight);
 
         // iridescence: cosine bands in reflection space, hue rotated across them
         float3 R = reflect(-V, N);
