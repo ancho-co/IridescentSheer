@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Iridescent Sheer Fabric</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #7c7e82; overflow: hidden; font-family: system-ui, sans-serif; }
+  canvas { display: block; }
+  #info { position: fixed; left: 12px; bottom: 10px; color: #fff; font-size: 12px; opacity: .8; text-shadow: 0 1px 2px #0008; pointer-events: none; }
+  #err { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; color: #fff; font-size: 14px; padding: 24px; text-align: center; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="info">ドラッグ: 回転 / ホイール: ズーム / 右上のパネルでパラメータ調整（Unity版と同じ名前）</div>
+<div id="err"></div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import GUI from 'https://cdn.jsdelivr.net/npm/lil-gui@0.19.2/+esm';
+
+// ---------- renderer / scene ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x7c7e82);
+
+const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.05, 50);
+camera.position.set(0.6, 0.9, 3.4);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 0.6, 0);
+controls.enableDamping = true;
+controls.update();
+
+const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+sun.position.set(2, 3, 2);
+scene.add(sun);
+scene.add(new THREE.HemisphereLight(0xdfe4ea, 0x55585c, 0.9));
+
+// ---------- cloth panel with modeled folds ----------
+const CLOTH = { segX: 260, segY: 180, H: 1.3, R0: 0.72, arc: 2.2 };
+
+// fill positions for time t (seconds); sway = 0 gives the rest shape
+function clothPositions(pos, t, sway) {
+  const { segX, segY, H, R0, arc } = CLOTH;
+  let k = 0;
+  for (let j = 0; j <= segY; j++) {
+    const v = j / segY;
+    const y = v * H;
+    const down = 1 - v;              // 1 at hem, 0 at top (top is pinned)
+    const d2 = down * down;
+    for (let i = 0; i <= segX; i++) {
+      const u = i / segX;
+      const th0 = (u - 0.5) * arc;
+      // folds travel sideways and breathe; motion grows toward the hem
+      const ph = sway * (0.9 * Math.sin(t * 1.3) + 0.5 * Math.sin(t * 2.1 + 1.0)) * down;
+      const th = th0 + sway * 0.06 * Math.sin(t * 1.7 + y * 2.0) * d2;
+      const s1 = Math.sin(th0 * 7 + ph + 1.3 * Math.sin(y * 2.4 + th0 * 2.0 + sway * 0.6 * Math.sin(t * 1.1)));
+      const f1 = 0.5 * s1 + 0.5 * (1 - 2 * Math.abs(s1)); // sharp ridges
+      const f2 = Math.sin(th0 * 19 - y * 3.1 - sway * t * 2.4 + 0.7 * Math.sin(th0 * 5));
+      const amp = (0.35 + 0.65 * down) * (1 + sway * 0.25 * Math.sin(t * 2.3 + th0 * 3.0) * down);
+      const flare = 0.22 * down * (1 + sway * 0.35 * Math.sin(t * 1.6 + th0 * 1.5));
+      const r = R0 + flare + amp * (0.08 * f1 + 0.02 * f2);
+      // whole hem swings like a skirt
+      const swingX = sway * 0.08 * Math.sin(t * 1.2) * d2;
+      const swingZ = sway * 0.05 * Math.sin(t * 0.9 + 0.7) * d2;
+      pos[k++] = Math.sin(th) * r + swingX;
+      pos[k++] = y;
+      pos[k++] = Math.cos(th) * r + swingZ;
+    }
+  }
+}
+
+function buildCloth() {
+  const { segX, segY, H, R0, arc } = CLOTH;
+  const n = (segX + 1) * (segY + 1);
+  const pos = new Float32Array(n * 3);
+  const uv = new Float32Array(n * 2);
+  const idx = [];
+  let k = 0;
+  for (let j = 0; j <= segY; j++) {
+    for (let i = 0; i <= segX; i++) {
+      const th0 = (i / segX - 0.5) * arc;
+      uv[k++] = th0 * R0 / H; // roughly uniform physical units so dots stay round
+      uv[k++] = j / segY;
+    }
+  }
+  const row = segX + 1;
+  for (let j = 0; j < segY; j++) {
+    for (let i = 0; i < segX; i++) {
+      const a = j * row + i, b = a + 1, c = a + row, d = c + 1;
+      idx.push(a, b, c, b, d, c);
+    }
+  }
+  clothPositions(pos, 0, 0);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+// ---------- shader (same logic as IridescentSheer.shader) ----------
+const vert = /* glsl */`
+varying vec3 vN;
+varying vec3 vViewPos;
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  vViewPos = mv.xyz;
+  vN = normalize(normalMatrix * normal);
+  gl_Position = projectionMatrix * mv;
+}`;
+
+const frag = /* glsl */`
+uniform vec3  uBaseColor;
+uniform float uAlpha;
+uniform float uIridStrength, uIridBands, uIridAngle, uIridSharpness, uIridHueFreq, uIridHueOffset;
+uniform float uHLIntensity, uHLSharpness, uHLThreshold;
+uniform vec3  uHLColor;
+uniform vec3  uFixedLightDir;
+uniform float uFixedLightWeight;
+uniform vec3  uLightDirView;
+uniform vec3  uLightColor;
+uniform float uDotDensity, uDotRadius, uDotGlow;
+varying vec3 vN;
+varying vec3 vViewPos;
+varying vec2 vUv;
+
+vec3 hueToRGB(float h) {
+  return clamp(abs(fract(h + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
+}
+
+void main() {
+  // everything in view space
+  vec3 N = normalize(vN) * (gl_FrontFacing ? 1.0 : -1.0);
+  vec3 V = normalize(-vViewPos);
+
+  // light: scene light <-> camera-fixed light
+  vec3 L = normalize(mix(uLightDirView, normalize(uFixedLightDir), uFixedLightWeight));
+  float lightAmt = mix(dot(uLightColor, vec3(0.299, 0.587, 0.114)), 1.0, uFixedLightWeight);
+
+  // iridescence: cosine bands in reflection space, hue rotated across them
+  vec3 R = reflect(-V, N);
+  vec2 m = R.xy / max(length(vec3(R.xy, R.z + 1.0)), 1e-4);   // -1..1
+  float a = radians(uIridAngle);
+  vec2 dir = vec2(cos(a), sin(a));
+  float band = pow(0.5 + 0.5 * cos(6.2831853 * dot(m, dir) * uIridBands * 0.5), uIridSharpness);
+  float hue = dot(m, vec2(-dir.y, dir.x)) * uIridHueFreq + uIridHueOffset;
+  vec3 irid = hueToRGB(hue) * band * uIridStrength * lightAmt;
+
+  // fold highlight
+  float spec = pow(max(dot(N, normalize(L + V)), 0.0), uHLSharpness) * lightAmt;
+  float glow = smoothstep(0.0, uHLThreshold, spec);                       // soft colored falloff
+  float core = smoothstep(uHLThreshold, uHLThreshold * 2.0, spec);        // thin white core
+  vec3 hl = mix(uHLColor * glow, vec3(1.0), core) * uHLIntensity;
+
+  // halftone dots: average brightness kept, pattern appears only where it glows
+  vec2 duv = vUv * uDotDensity;
+  float d = length(fract(duv) - 0.5);
+  float aa = max(fwidth(d), 1e-4);
+  float coverage = 3.14159265 * uDotRadius * uDotRadius;
+  float dots = 1.0 - smoothstep(uDotRadius - aa, uDotRadius + aa, d);
+  dots = mix(dots, coverage, clamp(max(fwidth(duv.x), fwidth(duv.y)) * 2.0 - 0.5, 0.0, 1.0));
+  float dotGlow = mix(1.0, dots / coverage, uDotGlow);
+
+  vec3 col = uBaseColor * lightAmt * uAlpha + (irid + hl) * dotGlow;
+  gl_FragColor = vec4(col, uAlpha);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+const uniforms = {
+  uBaseColor:        { value: new THREE.Color(0.10, 0.11, 0.13) },
+  uAlpha:            { value: 0.55 },
+  uIridStrength:     { value: 0.3 },
+  uIridBands:        { value: 2.5 },
+  uIridAngle:        { value: 70 },
+  uIridSharpness:    { value: 6 },
+  uIridHueFreq:      { value: 0.6 },
+  uIridHueOffset:    { value: 0.3 },
+  uHLIntensity:      { value: 1.2 },
+  uHLSharpness:      { value: 200 },
+  uHLThreshold:      { value: 0.4 },
+  uHLColor:          { value: new THREE.Color(1.0, 0.72, 0.18) },
+  uFixedLightDir:    { value: new THREE.Vector3(-0.5, 0.25, 1) },
+  uFixedLightWeight: { value: 0.5 },
+  uLightDirView:     { value: new THREE.Vector3(0, 1, 0) },
+  uLightColor:       { value: new THREE.Color(1, 1, 1) },
+  uDotDensity:       { value: 90 },
+  uDotRadius:        { value: 0.22 },
+  uDotGlow:          { value: 0.3 },
+};
+
+function makeMat(side) {
+  return new THREE.ShaderMaterial({
+    uniforms, vertexShader: vert, fragmentShader: frag,
+    side, transparent: true, depthWrite: false,
+    blending: THREE.CustomBlending,
+    blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+  });
+}
+
+const clothGeo = buildCloth();
+const back = new THREE.Mesh(clothGeo, makeMat(THREE.BackSide));
+const front = new THREE.Mesh(clothGeo, makeMat(THREE.FrontSide));
+back.renderOrder = 1;  // back faces first
+front.renderOrder = 2; // then front faces
+scene.add(back, front);
+
+// ---------- GUI (names match Unity properties) ----------
+const state = {
+  _BaseColor: '#' + uniforms.uBaseColor.value.getHexString(),
+  _HLColor: '#' + uniforms.uHLColor.value.getHexString(),
+  _FixedLightDirX: -0.5, _FixedLightDirY: 0.25, _FixedLightDirZ: 1,
+  rotateLight: false, lightAngle: 0.8, lightIntensity: 2.2,
+  clothSway: true, swayAmount: 1.0, swaySpeed: 1.0,
+};
+const gui = new GUI({ title: 'IridescentSheer' });
+const fBase = gui.addFolder('Base');
+fBase.addColor(state, '_BaseColor').onChange(v => uniforms.uBaseColor.value.set(v));
+fBase.add(uniforms.uAlpha, 'value', 0, 1, 0.01).name('_BaseColor.a');
+
+const fIrid = gui.addFolder('Iridescence');
+fIrid.add(uniforms.uIridStrength, 'value', 0, 3, 0.01).name('_IridStrength');
+fIrid.add(uniforms.uIridBands, 'value', 0.5, 10, 0.1).name('_IridBands');
+fIrid.add(uniforms.uIridAngle, 'value', -180, 180, 1).name('_IridAngle');
+fIrid.add(uniforms.uIridSharpness, 'value', 1, 32, 0.1).name('_IridSharpness');
+fIrid.add(uniforms.uIridHueFreq, 'value', 0, 4, 0.01).name('_IridHueFreq');
+fIrid.add(uniforms.uIridHueOffset, 'value', 0, 1, 0.01).name('_IridHueOffset');
+
+const fHL = gui.addFolder('Fold Highlight');
+fHL.addColor(state, '_HLColor').onChange(v => uniforms.uHLColor.value.set(v));
+fHL.add(uniforms.uHLIntensity, 'value', 0, 8, 0.05).name('_HLIntensity');
+fHL.add(uniforms.uHLSharpness, 'value', 8, 1024, 1).name('_HLSharpness');
+fHL.add(uniforms.uHLThreshold, 'value', 0, 1, 0.005).name('_HLThreshold');
+
+const fL = gui.addFolder('Lighting');
+fL.add(uniforms.uFixedLightWeight, 'value', 0, 1, 0.01).name('_FixedLightWeight');
+const updFixed = () => uniforms.uFixedLightDir.value.set(state._FixedLightDirX, state._FixedLightDirY, state._FixedLightDirZ);
+fL.add(state, '_FixedLightDirX', -1, 1, 0.01).onChange(updFixed);
+fL.add(state, '_FixedLightDirY', -1, 1, 0.01).onChange(updFixed);
+fL.add(state, '_FixedLightDirZ', 0, 1, 0.01).onChange(updFixed);
+fL.add(state, 'rotateLight').name('scene light: rotate');
+fL.add(state, 'lightAngle', 0, Math.PI * 2, 0.01).name('scene light: angle').listen();
+fL.add(state, 'lightIntensity', 0, 5, 0.05).name('scene light: intensity');
+
+const fC = gui.addFolder('Cloth Motion (sample only)');
+fC.add(state, 'clothSway').name('sway');
+fC.add(state, 'swayAmount', 0, 2, 0.01).name('amount');
+fC.add(state, 'swaySpeed', 0, 3, 0.01).name('speed');
+
+const fD = gui.addFolder('Dots');
+fD.add(uniforms.uDotDensity, 'value', 10, 300, 1).name('_DotDensity');
+fD.add(uniforms.uDotRadius, 'value', 0.05, 0.5, 0.005).name('_DotRadius');
+fD.add(uniforms.uDotGlow, 'value', 0, 1, 0.01).name('_DotGlow');
+
+if (innerWidth < 700) gui.close();
+
+// ---------- loop ----------
+const tmp = new THREE.Vector3();
+const clock = new THREE.Clock();
+let clothTime = 0;
+function tick() {
+  const dt = clock.getDelta();
+  if (state.rotateLight) state.lightAngle = (state.lightAngle + dt * 0.4) % (Math.PI * 2);
+  if (state.clothSway) {
+    clothTime += dt * state.swaySpeed;
+    const posAttr = clothGeo.attributes.position;
+    clothPositions(posAttr.array, clothTime, state.swayAmount);
+    posAttr.needsUpdate = true;
+    clothGeo.computeVertexNormals();
+  }
+  sun.position.set(Math.cos(state.lightAngle) * 3, 3, Math.sin(state.lightAngle) * 3);
+  sun.intensity = state.lightIntensity;
+
+  controls.update();
+  camera.updateMatrixWorld();
+  tmp.copy(sun.position).sub(sun.target.position).normalize()
+     .transformDirection(camera.matrixWorldInverse);
+  uniforms.uLightDirView.value.copy(tmp);
+  uniforms.uLightColor.value.copy(sun.color).multiplyScalar(sun.intensity / 2.2);
+
+  renderer.render(scene, camera);
+  requestAnimationFrame(tick);
+}
+tick();
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+<script>
+  // show a message if the module failed to load (e.g. CDN blocked)
+  setTimeout(() => {
+    if (!document.querySelector('canvas')) {
+      const e = document.getElementById('err');
+      e.textContent = '読み込みに失敗しました（three.js の CDN にアクセスできない可能性があります）';
+      e.style.display = 'flex';
+    }
+  }, 6000);
+</script>
+</body>
+</html>
