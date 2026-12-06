@@ -226,6 +226,7 @@ scene.add(back, front);
 const state = {
   _BaseColor: '#' + uniforms.uBaseColor.value.getHexString(),
   _HLColor: '#' + uniforms.uHLColor.value.getHexString(),
+  background: '#7c7e82',
   _FixedLightDirX: -0.5, _FixedLightDirY: 0.25, _FixedLightDirZ: 1,
   rotateLight: false, lightAngle: 0.8, lightIntensity: 2.2,
   clothSway: true, swayAmount: 1.0, swaySpeed: 1.0,
@@ -258,6 +259,12 @@ fL.add(state, '_FixedLightDirZ', 0, 1, 0.01).onChange(updFixed);
 fL.add(state, 'rotateLight').name('scene light: rotate');
 fL.add(state, 'lightAngle', 0, Math.PI * 2, 0.01).name('scene light: angle').listen();
 fL.add(state, 'lightIntensity', 0, 5, 0.05).name('scene light: intensity');
+
+const fV = gui.addFolder('View (sample only)');
+fV.addColor(state, 'background').onChange(v => {
+  scene.background.set(v);
+  document.body.style.background = v;
+});
 
 const fC = gui.addFolder('Cloth Motion (sample only)');
 fC.add(state, 'clothSway').name('sway');
