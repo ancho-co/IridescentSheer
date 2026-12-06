@@ -2,6 +2,8 @@
 
 虹色の光沢を持つ、透ける布の Unity URP 用シェーダーです。
 
+ブラウザで動くサンプル: https://ancho-co.github.io/IridescentSheer/
+
 ## 使い方
 
 1. `Shaders/IridescentSheer.shader` を Unity プロジェクトに入れます（URP が必要です）
